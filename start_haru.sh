@@ -10,7 +10,9 @@ export CUDA_VISIBLE_DEVICES=0,1
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libstdc++.so.6
 
-# - 16 threads for the CPU experts: 32 threads thrash this 24-physical-core
-#   13900K (E-cores + HT oversubscription) and stall llama.cpp decode for up to
-#   1.5 s per frame; 16 threads keep every frame inside its 133 ms budget
-exec haru-llama-server --host 0.0.0.0 --gpu-expert-layers 18 --threads 16 "$@"
+# - 4 threads for the CPU experts: measured sweet spot on this 24-physical-core
+#   13900K. 32 threads thrash it (E-cores + HT oversubscription) and stall
+#   llama.cpp decode up to 1.5 s per 133 ms frame; 16/20 threads jitter a little;
+#   4 threads are fastest (~84 ms/frame, 1.6x realtime) because the CPU experts
+#   are memory-bandwidth bound anyway. 1-2 threads are too slow (>130 ms).
+exec haru-llama-server --host 0.0.0.0 --gpu-expert-layers 18 --threads 4 "$@"

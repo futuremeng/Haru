@@ -26,6 +26,7 @@ import logging
 import math
 import secrets
 import mimetypes
+import time
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -439,6 +440,19 @@ class DemoServer:
                 await asyncio.sleep(PING_SECONDS)
                 await ws.send_bytes(encode_message(KIND_PING))
 
+        async def lag_watch() -> None:
+            """Log when the event loop itself stalls (something blocks it outside a step)."""
+            last = time.perf_counter()
+            while not ws.closed:
+                await asyncio.sleep(0.1)
+                now = time.perf_counter()
+                lag_ms = (now - last - 0.1) * 1000
+                if lag_ms > 300:
+                    logger.warning("event loop stalled for %.0f ms", lag_ms)
+                last = now
+
+        lag_task = asyncio.create_task(lag_watch())
+
         await ws.send_bytes(encode_message(KIND_HANDSHAKE))
         await send(first)
         pinger = asyncio.create_task(ping())
@@ -457,13 +471,18 @@ class DemoServer:
                 # arrives in a burst is worked off faster than real time, and the client's
                 # playout queue absorbs the burst of replies.
                 for user_frame in buffer.push(pcm):
+                    t0 = time.perf_counter()
                     frame = await conversation.step(user_frame)
+                    step_ms = (time.perf_counter() - t0) * 1000
+                    if step_ms > 300:
+                        logger.warning("conversation: a step took %.0f ms (budget 133 ms)", step_ms)
                     frames += 1
                     await send(frame)
                     if frame.done:
                         return frames
         finally:
             pinger.cancel()
+            lag_task.cancel()
         return frames
 
     # -------------------------------------------------------------- WebRTC

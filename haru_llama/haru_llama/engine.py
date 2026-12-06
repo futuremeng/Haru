@@ -98,6 +98,8 @@ class Sequence:
     def forward(self, embeddings: torch.Tensor) -> torch.Tensor:
         """New positions ``[1, T, H]`` -> hidden states ``[1, T, H]`` (after the final norm)."""
         engine = self.engine
+        import logging, time as _time
+        _log = logging.getLogger("haru_llama.engine")
         if engine._current is not self:
             raise RuntimeError("llama.cpp runs one conversation at a time, and a newer one has started")
         if embeddings.shape[0] != 1:
@@ -106,8 +108,12 @@ class Sequence:
         if self.length + count > engine.context:
             raise RuntimeError(f"the conversation is longer than the context of {engine.context} positions")
         x = np.ascontiguousarray(embeddings[0].detach().float().cpu().numpy())
+        _t0 = _time.perf_counter()
         hidden = np.concatenate(
             [engine._forward(x[s : s + engine.batch], self.length + s) for s in range(0, count, engine.batch)]
         )
+        _dt = (_time.perf_counter() - _t0) * 1000
+        if _dt > 200:
+            _log.warning("llama forward of %d positions took %.0f ms", count, _dt)
         self.length += count
         return torch.from_numpy(hidden)[None].to(device=embeddings.device, dtype=embeddings.dtype)

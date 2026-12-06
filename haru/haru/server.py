@@ -457,6 +457,12 @@ class DemoServer:
         await send(first)
         pinger = asyncio.create_task(ping())
         frames = 0
+        # Uplink pacing: when the microphone frames arrive, and a per-100-frame
+        # health summary, so a stutter can be traced to uplink vs compute.
+        last_arrival = time.perf_counter()
+        step_total = 0.0
+        step_count = 0
+        step_worst = 0.0
         try:
             async for message in ws:
                 if message.type != aiohttp.WSMsgType.BINARY:
@@ -464,6 +470,11 @@ class DemoServer:
                 kind, payload = decode_message(message.data)
                 if kind != KIND_AUDIO or not payload:
                     continue
+                arrival = time.perf_counter()
+                gap_ms = (arrival - last_arrival) * 1000
+                last_arrival = arrival
+                if frames > 0 and gap_ms > 400:
+                    logger.warning("conversation: uplink gap of %.0f ms between user frames", gap_ms)
                 pcm = reader.append_bytes(payload)
                 if pcm is None or pcm.shape[-1] == 0:
                     continue
@@ -474,9 +485,18 @@ class DemoServer:
                     t0 = time.perf_counter()
                     frame = await conversation.step(user_frame)
                     step_ms = (time.perf_counter() - t0) * 1000
+                    step_total += step_ms
+                    step_count += 1
+                    step_worst = max(step_worst, step_ms)
                     if step_ms > 300:
                         logger.warning("conversation: a step took %.0f ms (budget 133 ms)", step_ms)
                     frames += 1
+                    if frames % 100 == 0:
+                        logger.info(
+                            "conversation: %d frames, steps avg %.0f ms / worst %.0f ms",
+                            frames, step_total / step_count, step_worst,
+                        )
+                        step_total = step_count = step_worst = 0.0
                     await send(frame)
                     if frame.done:
                         return frames

@@ -327,20 +327,20 @@ class HaruConnection:
         self._ready = threading.Event()
 
     def start(self, session_id: str, system_prompt: str, reference_audio: bytes | None = None,
-              mic_index: int | None = None, language: str = "en"):
+              mic_index: int | None = None, language: str = "en", guidance_scale: float | None = None):
         """Start the connection in a background thread."""
         self._thread = threading.Thread(
-            target=self._run_loop, args=(session_id, system_prompt, reference_audio, mic_index, language), daemon=True)
+            target=self._run_loop, args=(session_id, system_prompt, reference_audio, mic_index, language, guidance_scale), daemon=True)
         self._thread.start()
         self._ready.wait(timeout=10)
 
     def _run_loop(self, session_id: str, system_prompt: str, reference_audio: bytes | None,
-                  mic_index: int | None, language: str = "en"):
+                  mic_index: int | None, language: str = "en", guidance_scale: float | None = None):
         self._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self._loop)
         try:
             self._loop.run_until_complete(
-                self._connect_and_run(session_id, system_prompt, reference_audio, mic_index, language))
+                self._connect_and_run(session_id, system_prompt, reference_audio, mic_index, language, guidance_scale))
         except Exception as e:
             log(f"connection error: {e}")
         finally:
@@ -350,7 +350,7 @@ class HaruConnection:
                 self.on_disconnected()
 
     async def _connect_and_run(self, session_id: str, system_prompt: str, reference_audio: bytes | None,
-                               mic_index: int | None = None, language: str = "en"):
+                               mic_index: int | None = None, language: str = "en", guidance_scale: float | None = None):
         import websockets
         import aiohttp
 
@@ -396,6 +396,8 @@ class HaruConnection:
             payload = {"system_prompt": system_prompt}
             if ref_id:
                 payload["reference_audio_id"] = ref_id
+            if guidance_scale is not None:
+                payload["guidance_scale"] = guidance_scale
             try:
                 async with http.post(f"{self.server_url}/api/session", json=payload) as resp:
                     data = await resp.json()
@@ -553,7 +555,7 @@ class HaruApp:
 
         ttk.Label(frame_settings, text="System prompt:").grid(row=0, column=0, sticky="w", padx=5)
         self.prompt_text = tk.Text(frame_settings, height=3, width=60)
-        self.prompt_text.grid(row=2, column=0, columnspan=2, padx=5, pady=2)
+        self.prompt_text.grid(row=3, column=0, columnspan=2, padx=5, pady=2)
         self.prompt_text.insert("1.0", "You are a helpful assistant.")
 
         self.lang_var = tk.StringVar()
@@ -567,9 +569,18 @@ class HaruApp:
         self.preset_combo.grid(row=1, column=1, padx=5, pady=2, sticky="e")
         self.preset_combo.bind("<<ComboboxSelected>>", self._on_preset_change)
 
-        ttk.Label(frame_settings, text="Reference audio (voice clone, optional):").grid(row=3, column=0, sticky="w", padx=5, pady=(5, 0))
+        ttk.Label(frame_settings, text="Guidance (voice adherence):").grid(row=2, column=0, sticky="w", padx=5)
+        frame_guid = ttk.Frame(frame_settings)
+        frame_guid.grid(row=2, column=1, padx=5, pady=2, sticky="e")
+        self.guidance_var = tk.DoubleVar(value=1.7)
+        ttk.Scale(frame_guid, from_=1.0, to=2.0, variable=self.guidance_var,
+                  orient="horizontal", length=140, command=self._on_guidance_change).pack(side="left")
+        self.guidance_label = ttk.Label(frame_guid, text="1.7", width=4)
+        self.guidance_label.pack(side="left", padx=5)
+
+        ttk.Label(frame_settings, text="Reference audio (voice clone, optional):").grid(row=4, column=0, sticky="w", padx=5, pady=(5, 0))
         frame_ref = ttk.Frame(frame_settings)
-        frame_ref.grid(row=4, column=0, columnspan=2, padx=5, pady=2)
+        frame_ref.grid(row=5, column=0, columnspan=2, padx=5, pady=2)
         self.ref_path = tk.StringVar()
         ttk.Entry(frame_ref, textvariable=self.ref_path, width=45).pack(side="left")
         ttk.Button(frame_ref, text="Browse...", command=self._browse_reference).pack(side="left", padx=5)
@@ -685,6 +696,9 @@ class HaruApp:
             return
         self.language = code
         self._refresh_presets(code)
+
+    def _on_guidance_change(self, value):
+        self.guidance_label.config(text=f"{float(value):.1f}")
 
     def _on_preset_change(self, _event=None):
         idx = self.preset_combo.current()
@@ -830,7 +844,8 @@ class HaruApp:
             # Hook up playout: decoded audio goes through the prebuffered jitter queue
             conn._playout_callback = lambda pcm: self.audio.feed_playout(pcm)
 
-            conn.start(session_id, prompt, ref_audio, mic_index=mic_idx, language=self.language)
+            conn.start(session_id, prompt, ref_audio, mic_index=mic_idx, language=self.language,
+                       guidance_scale=self.guidance_var.get())
 
             # Set the flag before starting the sender thread: _mic_sender loops
             # on `while self.connected`, so a thread that starts while it is

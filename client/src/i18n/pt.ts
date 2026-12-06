@@ -22,6 +22,8 @@ export const pt: Strings = {
   "field.persona": "Personalidade do modelo (obrigatório)",
   "field.relationship": "Relação entre o modelo e você",
   "field.situation": "Situação",
+  "field.boundaries": "Limites do modelo",
+  "field.openingLine": "Frase de abertura do modelo",
   "field.example": "ex.: {name}",
   "option.unspecified": "Não especificado",
   "option.female": "Feminino",

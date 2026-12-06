@@ -21,6 +21,8 @@ export const en = {
   "field.persona": "Model's persona (required)",
   "field.relationship": "Relationship between the model and you",
   "field.situation": "Situation",
+  "field.boundaries": "Model's boundaries",
+  "field.openingLine": "Model's opening line",
   "field.example": "e.g. {name}",
   "option.unspecified": "Not specified",
   "option.female": "Female",

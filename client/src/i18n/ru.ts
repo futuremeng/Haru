@@ -22,6 +22,8 @@ export const ru: Strings = {
   "field.persona": "Персонаж модели (обязательно)",
   "field.relationship": "Отношения между моделью и вами",
   "field.situation": "Ситуация",
+  "field.boundaries": "Границы модели",
+  "field.openingLine": "Вступительная фраза модели",
   "field.example": "например: {name}",
   "option.unspecified": "Не указано",
   "option.female": "Женский",

@@ -22,6 +22,8 @@ export const zh: Strings = {
   "field.persona": "模型的人物设定（必填）",
   "field.relationship": "模型与你的关系",
   "field.situation": "场景",
+  "field.boundaries": "模型的边界",
+  "field.openingLine": "模型的开场白",
   "field.example": "例如：{name}",
   "option.unspecified": "不指定",
   "option.female": "女",

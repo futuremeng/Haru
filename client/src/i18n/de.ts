@@ -22,6 +22,8 @@ export const de: Strings = {
   "field.persona": "Persona des Modells (erforderlich)",
   "field.relationship": "Beziehung zwischen dem Modell und dir",
   "field.situation": "Situation",
+  "field.boundaries": "Grenzen des Modells",
+  "field.openingLine": "Eröffnungssatz des Modells",
   "field.example": "z. B. {name}",
   "option.unspecified": "Keine Angabe",
   "option.female": "Weiblich",

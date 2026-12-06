@@ -22,6 +22,8 @@ export const ko: Strings = {
   "field.persona": "모델의 인물 설정(필수)",
   "field.relationship": "모델과 나의 관계",
   "field.situation": "상황",
+  "field.boundaries": "모델의 경계",
+  "field.openingLine": "모델의 첫 인사",
   "field.example": "예: {name}",
   "option.unspecified": "지정 안 함",
   "option.female": "여성",

@@ -47,7 +47,9 @@
     "backchannel": "【あなたの相づち】",
     "other_name": "【相手の名前】",
     "relationship": "【関係性】",
-    "situation": "【状況】"
+    "situation": "【状況】",
+    "boundaries": "【境界】",
+    "openingLine": "【最初の挨拶】"
    },
    "gender": {
     "female": "女性",
@@ -68,7 +70,9 @@
     "backchannel": "[Your Backchannels]",
     "other_name": "[The Other Person's Name]",
     "relationship": "[Relationship]",
-    "situation": "[Situation]"
+    "situation": "[Situation]",
+    "boundaries": "[Boundaries]",
+    "openingLine": "[Opening Line]"
    },
    "gender": {
     "female": "female",
@@ -89,7 +93,9 @@
     "backchannel": "【你的附和】",
     "other_name": "【对方的名字】",
     "relationship": "【关系】",
-    "situation": "【情境】"
+    "situation": "【情境】",
+    "boundaries": "【边界】",
+    "openingLine": "【开场白】"
    },
    "gender": {
     "female": "女性",
@@ -110,7 +116,9 @@
     "backchannel": "[당신의 맞장구]",
     "other_name": "[상대방의 이름]",
     "relationship": "[관계]",
-    "situation": "[상황]"
+    "situation": "[상황]",
+    "boundaries": "[경계]",
+    "openingLine": "[첫 인사]"
    },
    "gender": {
     "female": "여성",
@@ -131,7 +139,9 @@
     "backchannel": "[Tus respuestas breves]",
     "other_name": "[Nombre de la otra persona]",
     "relationship": "[Relación]",
-    "situation": "[Situación]"
+    "situation": "[Situación]",
+    "boundaries": "[Límites]",
+    "openingLine": "[Frase de apertura]"
    },
    "gender": {
     "female": "mujer",
@@ -152,7 +162,9 @@
     "backchannel": "[Vos réactions d'écoute]",
     "other_name": "[Nom de l'autre personne]",
     "relationship": "[Relation]",
-    "situation": "[Situation]"
+    "situation": "[Situation]",
+    "boundaries": "[Limites]",
+    "openingLine": "[Phrase d'ouverture]"
    },
    "gender": {
     "female": "femme",
@@ -173,7 +185,9 @@
     "backchannel": "[Deine kurzen Rückmeldungen]",
     "other_name": "[Name der anderen Person]",
     "relationship": "[Beziehung]",
-    "situation": "[Situation]"
+    "situation": "[Situation]",
+    "boundaries": "[Grenzen]",
+    "openingLine": "[Eröffnungssatz]"
    },
    "gender": {
     "female": "weiblich",
@@ -194,7 +208,9 @@
     "backchannel": "[Suas respostas curtas]",
     "other_name": "[Nome da outra pessoa]",
     "relationship": "[Relação]",
-    "situation": "[Situação]"
+    "situation": "[Situação]",
+    "boundaries": "[Limites]",
+    "openingLine": "[Frase de abertura]"
    },
    "gender": {
     "female": "mulher",
@@ -215,7 +231,9 @@
     "backchannel": "[Ваши короткие реплики]",
     "other_name": "[Имя собеседника]",
     "relationship": "[Отношения]",
-    "situation": "[Ситуация]"
+    "situation": "[Ситуация]",
+    "boundaries": "[Границы]",
+    "openingLine": "[Вступительная фраза]"
    },
    "gender": {
     "female": "женщина",

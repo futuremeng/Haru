@@ -33,6 +33,31 @@ def test_render_card_ignores_unknown_options():
     assert render_card({"gender": "other", "backchannel": "sometimes"}, template) == template["lead"]
 
 
+def test_render_card_appends_boundaries_and_opening_line_after_situation():
+    template = card_templates()["templates"]["en"]
+    card = {
+        "persona": "A nurse.", "name": "Haru", "gender": "female", "backchannel": "low",
+        "other_name": "You", "relationship": "A friend.", "situation": "A chat.",
+        "boundaries": "No medical advice.", "openingLine": "Hey, good to hear from you.",
+    }
+    assert set(card) == set(CARD_FIELDS)
+    lines = render_card(card, template).split("\n")
+    situation_at = lines.index(template["headers"]["situation"])
+    assert lines[situation_at + 1:] == [
+        "A chat.",
+        template["headers"]["boundaries"], "No medical advice.",
+        template["headers"]["openingLine"], "Hey, good to hear from you.",
+    ]
+
+
+def test_render_card_skips_blank_boundaries_and_opening_line():
+    template = card_templates()["templates"]["en"]
+    card = {"persona": "A nurse.", "boundaries": "", "openingLine": "   "}
+    rendered = render_card(card, template)
+    assert template["headers"]["boundaries"] not in rendered
+    assert template["headers"]["openingLine"] not in rendered
+
+
 def test_every_language_has_a_template_and_example_cards():
     templates = card_templates()
     assets = resources.files("haru_mlx") / "assets"

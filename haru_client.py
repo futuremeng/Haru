@@ -62,7 +62,7 @@ PLAYOUT_HOLD_SAMPLES = 960    # 40 ms tail looped per held callback; looping the
 STATS_EVERY_CALLBACKS = 15    # periodic playout stats line (~2 s at 133 ms/callback)
 
 # Card fields in prompt order; gender/backchannel values map through the template's labels
-PROMPT_FIELDS = ["persona", "name", "gender", "backchannel", "other_name", "relationship", "situation"]
+PROMPT_FIELDS = ["persona", "name", "gender", "backchannel", "other_name", "relationship", "situation", "boundaries", "openingLine"]
 
 
 def render_card_prompt(card: dict, template: dict) -> str:

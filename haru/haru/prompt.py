@@ -22,7 +22,7 @@ import torch
 from .config import HaruConfig
 from .models.vibevoice_codec import VibeVoiceCodec
 
-CARD_FIELDS = ("persona", "name", "gender", "backchannel", "other_name", "relationship", "situation")
+CARD_FIELDS = ("persona", "name", "gender", "backchannel", "other_name", "relationship", "situation", "boundaries", "openingLine")
 
 
 def card_templates() -> dict[str, Any]:

@@ -22,6 +22,8 @@ export const ja: Strings = {
   "field.persona": "モデルの人物設定（必須）",
   "field.relationship": "モデルとあなたの関係性",
   "field.situation": "状況",
+  "field.boundaries": "モデルの境界",
+  "field.openingLine": "モデルの最初の挨拶",
   "field.example": "例: {name}",
   "option.unspecified": "指定しない",
   "option.female": "女性",

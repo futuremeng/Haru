@@ -398,6 +398,8 @@ export const Queue: FC = () => {
           <AreaField label={t("field.persona")} rows={5} value={card.persona} onChange={v => setCardField("persona", v)} />
           <AreaField label={t("field.relationship")} rows={3} value={card.relationship} onChange={v => setCardField("relationship", v)} />
           <AreaField label={t("field.situation")} rows={3} value={card.situation} onChange={v => setCardField("situation", v)} />
+          <AreaField label={t("field.boundaries")} rows={3} value={card.boundaries} onChange={v => setCardField("boundaries", v)} />
+          <AreaField label={t("field.openingLine")} rows={3} value={card.openingLine} onChange={v => setCardField("openingLine", v)} />
           <p className="text-xs text-muted">{t("character.hint")}</p>
           <details className="text-[13px]">
             <summary className="cursor-pointer text-accent">{t("prompt.show")}</summary>

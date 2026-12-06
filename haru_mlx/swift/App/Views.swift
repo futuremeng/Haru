@@ -354,6 +354,8 @@ struct SetupView: View {
             HaruTextEditor(label: t("field.persona"), text: $model.card.persona, height: 110)
             HaruTextEditor(label: t("field.relationship"), text: $model.card.relationship, height: 64)
             HaruTextEditor(label: t("field.situation"), text: $model.card.situation, height: 64)
+            HaruTextEditor(label: t("field.boundaries"), text: $model.card.boundaries, height: 64)
+            HaruTextEditor(label: t("field.openingLine"), text: $model.card.openingLine, height: 64)
         }
     }
 

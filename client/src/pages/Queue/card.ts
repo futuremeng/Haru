@@ -13,6 +13,8 @@ export type DialogueCard = {
   other_name: string;
   relationship: string;
   situation: string;
+  boundaries: string;
+  openingLine: string;
 };
 
 export type CardTemplate = {
@@ -30,10 +32,12 @@ export const EMPTY_CARD: DialogueCard = {
   other_name: "",
   relationship: "",
   situation: "",
+  boundaries: "",
+  openingLine: "",
 };
 
 // Field order of the rendered card.
-const CARD_FIELDS: (keyof DialogueCard)[] = ["persona", "name", "gender", "backchannel", "other_name", "relationship", "situation"];
+const CARD_FIELDS: (keyof DialogueCard)[] = ["persona", "name", "gender", "backchannel", "other_name", "relationship", "situation", "boundaries", "openingLine"];
 
 export const renderCard = (card: DialogueCard, template: CardTemplate): string => {
   const lines = [template.lead];

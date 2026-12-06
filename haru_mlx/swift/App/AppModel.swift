@@ -8,6 +8,7 @@ import SwiftUI
 struct CardFields: Equatable {
     var persona = "", name = "", gender = "", backchannel = ""
     var otherName = "", relationship = "", situation = ""
+    var boundaries = "", openingLine = ""
 
     init() {}
 
@@ -19,11 +20,14 @@ struct CardFields: Equatable {
         otherName = d["other_name"] as? String ?? ""
         relationship = d["relationship"] as? String ?? ""
         situation = d["situation"] as? String ?? ""
+        boundaries = d["boundaries"] as? String ?? ""
+        openingLine = d["openingLine"] as? String ?? ""
     }
 
     var json: [String: Any] {
         ["persona": persona, "name": name, "gender": gender, "backchannel": backchannel,
-         "other_name": otherName, "relationship": relationship, "situation": situation]
+         "other_name": otherName, "relationship": relationship, "situation": situation,
+         "boundaries": boundaries, "openingLine": openingLine]
     }
 }
 

@@ -11,7 +11,7 @@ import torch
 class DryConfig:
     """DRY penalty: discourage extending a token sequence that already occurred."""
 
-    multiplier: float = 0.8
+    multiplier: float = 1.5  # 0.8 let the model reuse its own cross-turn examples verbatim
     base: float = 1.75
     allowed_length: int = 1
     lookback: int = 1024

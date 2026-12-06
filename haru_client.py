@@ -619,6 +619,8 @@ class HaruApp:
         self.connect_btn = ttk.Button(frame_controls, text="Connect", command=self._toggle_connection)
         self.connect_btn.pack(side="left", padx=5)
 
+        ttk.Button(frame_controls, text="New session", command=self._new_session).pack(side="left", padx=5)
+
         ttk.Button(frame_controls, text="Refresh Devices", command=self._refresh_devices).pack(side="left", padx=5)
 
         # Transcript
@@ -696,6 +698,7 @@ class HaruApp:
             return
         self.language = code
         self._refresh_presets(code)
+        self._restart_if_live()
 
     def _on_guidance_change(self, value):
         self.guidance_label.config(text=f"{float(value):.1f}")
@@ -703,7 +706,8 @@ class HaruApp:
     def _on_preset_change(self, _event=None):
         idx = self.preset_combo.current()
         if 0 <= idx < len(self._preset_entries):
-            self._render_prompt(self.language, idx)
+            if self._render_prompt(self.language, idx):
+                self._restart_if_live()
 
     def _refresh_devices(self):
         devices = self.audio.list_devices()
@@ -805,6 +809,20 @@ class HaruApp:
             self._connect()
         else:
             self._disconnect()
+
+    def _restart_if_live(self):
+        """The system prompt, language and guidance are sent once when a session
+        is created, so changing them in the UI must restart a live session to
+        take effect. An idle UI keeps the new text for the next Connect."""
+        if self.connected or self.connection is not None:
+            self._new_session()
+
+    def _new_session(self):
+        """Drop the current session (if any) and start a fresh one with the
+        settings currently shown in the UI."""
+        if self.connected or self.connection is not None:
+            self._disconnect()
+        self._connect()
 
     def _connect(self):
         if self.connected or self.connection is not None:

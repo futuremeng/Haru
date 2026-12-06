@@ -57,4 +57,7 @@ line-length = 120
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Running pytest from the repo root makes the project directory shadow the
+# package as a namespace; this puts the real package parent on sys.path.
+pythonpath = ["."]
 markers = ["gpu: needs a checkpoint; set HARU_MODEL to its directory or repository"]

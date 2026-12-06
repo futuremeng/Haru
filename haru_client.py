@@ -146,9 +146,9 @@ class AudioEngine:
     def start(self, mic_device: str | int | None = None, out_device: str | int | None = None):
         self._running = True
         self._out_device = out_device
-        self._play_started = False
-        self._last_chunk = b""
-        self._underrun_chunks = 0
+        # A previous start()/session may still hold streams; closing them here
+        # keeps orphaned CoreAudio IO threads from firing into freed callbacks.
+        self._close_streams()
 
         def mic_callback(indata, frames, time_info, status):
             if status:
@@ -210,8 +210,22 @@ class AudioEngine:
             data += b"\x00" * needed
         outdata[:] = np.frombuffer(data[:frames * 2], dtype="<i2").reshape(-1, 1).astype("float32") / 32768.0
 
-    def stop(self):
-        self._running = False
+    def _close_streams(self):
+        """Stop+close any live streams and drop stale playout audio.
+
+        sounddevice's stream object owns the libffi callback closure; a stream
+        torn down while its CoreAudio IO thread still dispatches faults there,
+        so always stop+close and clear the reference in one place.
+        """
+        for attr in ("_mic_stream", "_play_stream"):
+            stream = getattr(self, attr)
+            if stream is not None:
+                try:
+                    stream.stop()
+                    stream.close()
+                except Exception:
+                    pass
+                setattr(self, attr, None)
         self._play_started = False
         self._last_chunk = b""
         self._underrun_chunks = 0
@@ -220,18 +234,10 @@ class AudioEngine:
                 self.playout_queue.get_nowait()
             except queue.Empty:
                 break
-        if self._mic_stream:
-            try:
-                self._mic_stream.stop()
-                self._mic_stream.close()
-            except Exception:
-                pass
-        if self._play_stream:
-            try:
-                self._play_stream.stop()
-                self._play_stream.close()
-            except Exception:
-                pass
+
+    def stop(self):
+        self._running = False
+        self._close_streams()
 
     def list_devices(self) -> list[dict]:
         devices = []
@@ -698,6 +704,9 @@ class HaruApp:
             self._disconnect()
 
     def _connect(self):
+        if self.connected or self.connection is not None:
+            log("connect ignored: session already live")
+            return
         try:
             # Parse device index from combo
             mic_str = self.mic_var.get()
@@ -721,17 +730,18 @@ class HaruApp:
             if self.ref_path.get() and Path(self.ref_path.get()).exists():
                 ref_audio = Path(self.ref_path.get()).read_bytes()
 
-            self.connection = HaruConnection(
+            conn = HaruConnection(
                 self.server_url,
                 on_text=self._on_text,
                 on_connected=self._on_connected,
-                on_disconnected=self._on_disconnected,
+                on_disconnected=lambda: self._on_disconnected(conn),
             )
+            self.connection = conn
 
             # Hook up playout: decoded audio goes through the prebuffered jitter queue
-            self.connection._playout_callback = lambda pcm: self.audio.feed_playout(pcm)
+            conn._playout_callback = lambda pcm: self.audio.feed_playout(pcm)
 
-            self.connection.start(session_id, prompt, ref_audio, mic_index=mic_idx, language=self.language)
+            conn.start(session_id, prompt, ref_audio, mic_index=mic_idx, language=self.language)
 
             # Set the flag before starting the sender thread: _mic_sender loops
             # on `while self.connected`, so a thread that starts while it is
@@ -748,18 +758,28 @@ class HaruApp:
             log(f"connection failed: {e}")
 
     def _disconnect(self):
-        if self.connection:
-            self.connection.stop()
-            self.connection = None
-        self.audio.stop()
-        self.connect_btn.config(text="Connect")
+        conn = self.connection
+        self.connection = None
         self.connected = False
+        self.connect_btn.config(text="Connect")
         self.status_label.config(text="Disconnected", foreground="red")
+        if conn:
+            conn.stop()
+            thread = conn._thread
+            if thread and thread.is_alive():
+                # Let the ws loop finish decoding before tearing audio down,
+                # so no in-flight feed races the stream close.
+                thread.join(timeout=2.0)
+        self.audio.stop()
 
     def _on_connected(self):
         self.root.after(0, lambda: self.status_label.config(text="Connected", foreground="green"))
 
-    def _on_disconnected(self):
+    def _on_disconnected(self, conn=None):
+        if conn is not None and self.connection is not conn:
+            return  # a newer connection already superseded this one
+        self.connection = None
+        self.connected = False
         self.root.after(0, lambda: self.status_label.config(text="Disconnected", foreground="red"))
         self.root.after(0, lambda: self.connect_btn.config(text="Connect"))
         self.connected = False
@@ -788,6 +808,8 @@ class HaruApp:
 
 # ---------------------------------------------------------------------------
 def main():
+    import faulthandler
+    faulthandler.enable()  # dump Python-level stacks on a fatal signal
     parser = argparse.ArgumentParser(description="Haru Client — connect to a remote Haru server")
     parser.add_argument("--server", default="http://localhost:8998", help="Haru server URL (default: http://localhost:8998)")
     args = parser.parse_args()

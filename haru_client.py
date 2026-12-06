@@ -14,21 +14,30 @@ Requirements (install on the client machine):
     # Virtual sound card (optional, for OBS capture):
     #   macOS:  brew install blackhole-2ch  (or download from https://existential.audio/blackhole/)
     #   Windows: install VB-Cable from https://vb-audio.com/Cable/
+    # The client offers to install one automatically when no virtual
+    # output device is detected (or via the "Set up virtual output..." button).
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import json
+import os
 import queue
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from tkinter import ttk, filedialog, messagebox
+from urllib.request import Request, urlopen
 
 import numpy as np
 
@@ -43,6 +52,30 @@ KIND_PING = 0x06
 SAMPLE_RATE = 24000
 FRAME_SAMPLES = 3200          # 133 ms at 24 kHz
 FRAME_BYTES = FRAME_SAMPLES * 2   # s16le mono
+PLAYOUT_PREBUFFER_FRAMES = 3  # ~400 ms queued before output starts (web client uses 2)
+PLAYOUT_HOLD_CHUNKS = 4       # repeat the last chunk this many callbacks before zero-filling
+
+# Card fields in prompt order; gender/backchannel values map through the template's labels
+PROMPT_FIELDS = ["persona", "name", "gender", "backchannel", "other_name", "relationship", "situation"]
+
+
+def render_card_prompt(card: dict, template: dict) -> str:
+    """Render a persona card into the system prompt, as the web client does."""
+    parts = [template.get("lead", "")]
+    for field in PROMPT_FIELDS:
+        value = (card.get(field) or "").strip()
+        if field in ("gender", "backchannel"):
+            value = (template.get(field) or {}).get(value, "")
+        if value:
+            parts.append(template.get("headers", {}).get(field, f"[{field}]"))
+            parts.append(value)
+    return "\n".join(parts)
+
+# Virtual sound card setup (for OBS capture)
+# Official installer pkg (same URL Homebrew's blackhole-2ch cask uses)
+BLACKHOLE_PKG_URL = "https://existential.audio/downloads/BlackHole2ch-0.7.1.pkg"
+VBCABLE_URL = "https://vb-audio.com/Cable/"
+VIRTUAL_OUTPUT_KEYWORDS = ("blackhole", "vb-cable", "cable", "virtual")
 
 
 def log(msg: str):
@@ -105,9 +138,17 @@ class AudioEngine:
         self._running = False
         self._mic_stream = None
         self._play_stream = None
+        self._out_device = None
+        self._play_started = False
+        self._last_chunk = b""
+        self._underrun_chunks = 0
 
     def start(self, mic_device: str | int | None = None, out_device: str | int | None = None):
         self._running = True
+        self._out_device = out_device
+        self._play_started = False
+        self._last_chunk = b""
+        self._underrun_chunks = 0
 
         def mic_callback(indata, frames, time_info, status):
             if status:
@@ -116,37 +157,69 @@ class AudioEngine:
                 pcm = (np.clip(indata[:, 0], -1.0, 1.0) * 32767).astype("<i2").tobytes()
                 self.mic_queue.put(pcm)
 
-        def play_callback(outdata, frames, time_info, status):
-            if status:
-                log(f"playout status: {status}")
-            data = b""
-            while len(data) < frames * 2:
-                try:
-                    chunk = self.playout_queue.get_nowait()
-                    data += chunk
-                except queue.Empty:
-                    break
-            needed = frames * 2 - len(data)
-            if needed > 0:
-                data += b"\x00" * needed
-            outdata[:] = np.frombuffer(data[:frames * 2], dtype="<i2").reshape(-1, 1).astype("float32") / 32768.0
-
         self._mic_stream = self.sd.InputStream(
             samplerate=SAMPLE_RATE, channels=1, dtype="float32",
             blocksize=FRAME_SAMPLES, device=mic_device,
             callback=mic_callback,
         )
+        self._mic_stream.start()
+        log(f"audio started: mic={mic_device or 'default'}; output starts after prebuffer")
+
+    def feed_playout(self, pcm: bytes):
+        """Queue decoded server audio; start output once enough is buffered."""
+        self.playout_queue.put(pcm)
+        if self._running and not self._play_started and self.playout_queue.qsize() >= PLAYOUT_PREBUFFER_FRAMES:
+            self._play_started = True
+            self._start_playout()
+
+    def _start_playout(self):
+        if self._play_stream is not None:
+            return
         self._play_stream = self.sd.OutputStream(
             samplerate=SAMPLE_RATE, channels=1, dtype="float32",
-            blocksize=FRAME_SAMPLES, device=out_device,
-            callback=play_callback,
+            blocksize=FRAME_SAMPLES, device=self._out_device,
+            callback=self._play_callback,
         )
-        self._mic_stream.start()
         self._play_stream.start()
-        log(f"audio started: mic={mic_device or 'default'}, out={out_device or 'default'}")
+        log(f"playout started after {PLAYOUT_PREBUFFER_FRAMES}-frame prebuffer")
+
+    def _play_callback(self, outdata, frames, time_info, status):
+        if status:
+            log(f"playout status: {status}")
+        data = b""
+        got = 0
+        while len(data) < frames * 2:
+            try:
+                chunk = self.playout_queue.get_nowait()
+                data += chunk
+                self._last_chunk = chunk
+                got += 1
+            except queue.Empty:
+                break
+        if got:
+            self._underrun_chunks = 0
+        needed = frames * 2 - len(data)
+        if needed > 0 and self._last_chunk and self._underrun_chunks < PLAYOUT_HOLD_CHUNKS:
+            # Short underruns: repeat the last chunk instead of punching silence
+            self._underrun_chunks += 1
+            while needed > 0:
+                use = min(needed, len(self._last_chunk))
+                data += self._last_chunk[:use]
+                needed -= use
+        elif needed > 0:
+            data += b"\x00" * needed
+        outdata[:] = np.frombuffer(data[:frames * 2], dtype="<i2").reshape(-1, 1).astype("float32") / 32768.0
 
     def stop(self):
         self._running = False
+        self._play_started = False
+        self._last_chunk = b""
+        self._underrun_chunks = 0
+        while True:  # drop stale audio from a previous session
+            try:
+                self.playout_queue.get_nowait()
+            except queue.Empty:
+                break
         if self._mic_stream:
             try:
                 self._mic_stream.stop()
@@ -190,17 +263,21 @@ class HaruConnection:
         self._running = False
         self._ready = threading.Event()
 
-    def start(self, session_id: str, system_prompt: str, reference_audio: bytes | None = None):
+    def start(self, session_id: str, system_prompt: str, reference_audio: bytes | None = None,
+              mic_index: int | None = None, language: str = "en"):
         """Start the connection in a background thread."""
-        self._thread = threading.Thread(target=self._run_loop, args=(session_id, system_prompt, reference_audio), daemon=True)
+        self._thread = threading.Thread(
+            target=self._run_loop, args=(session_id, system_prompt, reference_audio, mic_index, language), daemon=True)
         self._thread.start()
         self._ready.wait(timeout=10)
 
-    def _run_loop(self, session_id: str, system_prompt: str, reference_audio: bytes | None):
+    def _run_loop(self, session_id: str, system_prompt: str, reference_audio: bytes | None,
+                  mic_index: int | None, language: str = "en"):
         self._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self._loop)
         try:
-            self._loop.run_until_complete(self._connect_and_run(session_id, system_prompt, reference_audio))
+            self._loop.run_until_complete(
+                self._connect_and_run(session_id, system_prompt, reference_audio, mic_index, language))
         except Exception as e:
             log(f"connection error: {e}")
         finally:
@@ -209,7 +286,8 @@ class HaruConnection:
             if self.on_disconnected:
                 self.on_disconnected()
 
-    async def _connect_and_run(self, session_id: str, system_prompt: str, reference_audio: bytes | None):
+    async def _connect_and_run(self, session_id: str, system_prompt: str, reference_audio: bytes | None,
+                               mic_index: int | None = None, language: str = "en"):
         import websockets
         import aiohttp
 
@@ -229,6 +307,28 @@ class HaruConnection:
                 except Exception as e:
                     log(f"reference upload failed: {e}")
 
+            # The server requires some reference voice; use its built-in default
+            # when the user picked none, or record a clip from the microphone.
+            if ref_id is None:
+                default_id = await self._default_reference_id(http, language)
+                if default_id:
+                    ref_id = default_id
+                    log(f"using server default voice: {default_id}")
+                elif mic_index is not None:
+                    log("recording 6 s reference from the microphone...")
+                    try:
+                        wav = await asyncio.to_thread(self._record_reference)
+                        async with http.post(
+                            f"{self.server_url}/api/reference_audio",
+                            data=wav,
+                            headers={"Content-Type": "audio/wav"},
+                        ) as resp:
+                            data = await resp.json()
+                            ref_id = data.get("id")
+                            log(f"recorded reference uploaded: {ref_id[:8] if ref_id else 'failed'}")
+                    except Exception as e:
+                        log(f"reference recording failed: {e}")
+
             # Create the session
             payload = {"system_prompt": system_prompt}
             if ref_id:
@@ -236,14 +336,22 @@ class HaruConnection:
             try:
                 async with http.post(f"{self.server_url}/api/session", json=payload) as resp:
                     data = await resp.json()
-                    session_id = data.get("id", session_id)
+                    if "id" not in data:
+                        detail = data.get("error") if isinstance(data, dict) else str(data)
+                        raise RuntimeError(f"session creation failed (HTTP {resp.status}): {detail}")
+                    session_id = data["id"]
                     log(f"session created: {session_id[:8]}")
             except Exception as e:
                 log(f"failed to create session: {e}")
                 raise
 
         url = f"{self.server_url.replace('http', 'ws')}/api/chat?session_id={session_id}"
-        async with websockets.connect(url, max_size=10 * 1024 * 1024) as ws:
+        # The aiohttp server never answers protocol-level pings, so the
+        # library's default keepalive would close a healthy connection at
+        # ~40 s with a 1011 "keepalive ping timeout". Liveness is already
+        # covered: our mic frames reset the server's 15 s receive timeout.
+        async with websockets.connect(url, max_size=10 * 1024 * 1024,
+                                      ping_interval=None) as ws:
             self._ws = ws
             self._running = True
             self._ready.set()
@@ -275,6 +383,43 @@ class HaruConnection:
                 log("connection closed by server")
             finally:
                 self._ws = None
+
+    async def _default_reference_id(self, http, language: str = "en") -> str | None:
+        """The server's built-in default voice id for ``language``, else any voice it ships."""
+        try:
+            async with http.get(f"{self.server_url}/api/config") as resp:
+                cfg = await resp.json()
+            refs = cfg.get("default_references") or {}
+            if language in refs:
+                return refs[language].get("id")
+            lang = cfg.get("default_language") or ""
+            if lang in refs:
+                return refs[lang].get("id")
+            for value in refs.values():
+                return value.get("id")
+        except Exception as e:
+            log(f"default-voice probe failed: {e}")
+        return None
+
+    def _record_reference(self, seconds: float = 6.0) -> bytes:
+        """Record mono s16le 24 kHz WAV from the microphone, as a voice-clone reference."""
+        import sounddevice as sd
+        import wave
+
+        chunks: list[np.ndarray] = []
+
+        def callback(indata, _frames, _time, _status):
+            chunks.append(indata.copy())
+
+        with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", callback=callback):
+            time.sleep(seconds)
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SAMPLE_RATE)
+            w.writeframes(b"".join(c.tobytes() for c in chunks))
+        return buf.getvalue()
 
     def _decode_opus(self, pages: bytes) -> bytes | None:
         if not hasattr(self, '_decoder'):
@@ -321,7 +466,14 @@ class HaruApp:
         self.connection: HaruConnection | None = None
         self.connected = False
 
+        # Language: default 中文; the server catalog refines this once fetched
+        self.language = "zh"
+        self._card_templates: dict = {}
+        self._card_presets: dict = {}
+        self._lang_labels: dict = {}
+
         self._build_ui()
+        self.root.after(100, lambda: threading.Thread(target=self._fetch_config, daemon=True).start())
 
     def _build_ui(self):
         # Server info
@@ -339,6 +491,11 @@ class HaruApp:
         self.prompt_text = tk.Text(frame_settings, height=3, width=60)
         self.prompt_text.grid(row=1, column=0, columnspan=2, padx=5, pady=2)
         self.prompt_text.insert("1.0", "You are a helpful assistant.")
+
+        self.lang_var = tk.StringVar()
+        self.lang_combo = ttk.Combobox(frame_settings, textvariable=self.lang_var, width=16, state="readonly")
+        self.lang_combo.grid(row=0, column=1, padx=5, pady=2, sticky="e")
+        self.lang_combo.bind("<<ComboboxSelected>>", self._on_language_change)
 
         ttk.Label(frame_settings, text="Reference audio (voice clone, optional):").grid(row=2, column=0, sticky="w", padx=5, pady=(5, 0))
         frame_ref = ttk.Frame(frame_settings)
@@ -366,8 +523,13 @@ class HaruApp:
         ttk.Label(frame_audio, text=hint_text, foreground="gray", font=("TkDefaultFont", 8)).grid(
             row=2, column=0, columnspan=2, sticky="w", padx=5
         )
+        ttk.Button(frame_audio, text="Set up virtual output...", command=self._setup_virtual_output).grid(
+            row=3, column=0, columnspan=2, sticky="w", padx=5, pady=(0, 4)
+        )
 
         self._refresh_devices()
+        # Offer to install a virtual sound card if none is present
+        self.root.after(300, self._offer_virtual_output)
 
         # Controls
         frame_controls = ttk.Frame(self.root)
@@ -387,6 +549,53 @@ class HaruApp:
         self.transcript_text.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
+    def _fetch_config(self):
+        """Pull the server's language/preset catalog so prompts can be rendered per language."""
+        try:
+            with urlopen(f"{self.server_url}/api/config", timeout=10) as resp:
+                cfg = json.loads(resp.read())
+        except Exception as e:
+            log(f"server config unavailable: {e}")
+            return
+        langs = cfg.get("languages") or []
+        codes = [entry["code"] for entry in langs]
+        if not codes:
+            return
+        labels = {entry["code"]: entry.get("label", entry["code"]) for entry in langs}
+        pick = "zh" if "zh" in codes else (
+            cfg.get("default_language") if cfg.get("default_language") in codes else codes[0])
+        log(f"server languages: {', '.join(codes)}; default prompt language: {pick}")
+
+        def apply():
+            self._card_templates = cfg.get("card_templates") or {}
+            self._card_presets = cfg.get("card_presets") or {}
+            self._lang_labels = labels
+            self.lang_combo["values"] = [f"{c}: {labels[c]}" for c in codes]
+            self.language = pick
+            self.lang_var.set(f"{pick}: {labels[pick]}")
+            if self.prompt_text.get("1.0", "end").strip() in ("", "You are a helpful assistant."):
+                self._render_prompt(pick)
+        self.root.after(0, apply)
+
+    def _render_prompt(self, lang: str) -> bool:
+        """Overwrite the prompt box with the server's persona card for ``lang``."""
+        template = self._card_templates.get(lang)
+        presets = self._card_presets.get(lang) or []
+        if not template or not presets:
+            return False
+        text = render_card_prompt(presets[0].get("card") or {}, template)
+        self.prompt_text.delete("1.0", "end")
+        self.prompt_text.insert("1.0", text)
+        log(f"prompt rendered from the {lang} persona preset")
+        return True
+
+    def _on_language_change(self, _event=None):
+        code = self.lang_var.get().split(":", 1)[0].strip()
+        if not code or code == self.language:
+            return
+        self.language = code
+        self._render_prompt(code)
+
     def _refresh_devices(self):
         devices = self.audio.list_devices()
         mics = [f"{d['index']}: {d['name']}" for d in devices if d["max_input_channels"] > 0]
@@ -399,6 +608,80 @@ class HaruApp:
             # Prefer virtual cards if available
             virtual = [o for o in outs if any(kw in o.lower() for kw in ["blackhole", "vb-cable", "cable", "virtual"])]
             self.out_var.set(virtual[0] if virtual else outs[0])
+
+    def _has_virtual_output(self) -> bool:
+        return any(
+            d["max_output_channels"] > 0
+            and any(kw in d["name"].lower() for kw in VIRTUAL_OUTPUT_KEYWORDS)
+            for d in self.audio.list_devices()
+        )
+
+    def _offer_virtual_output(self):
+        """Ask (once, at startup) whether to install a virtual sound card."""
+        if self._has_virtual_output():
+            return
+        if sys.platform == "darwin":
+            if messagebox.askyesno(
+                "Virtual sound card",
+                "No virtual sound card found.\n\n"
+                "For OBS capture, install BlackHole 2ch (free, ~2 MB).\n"
+                "Install it now?",
+            ):
+                self._setup_virtual_output()
+        elif sys.platform == "win32":
+            if messagebox.askyesno(
+                "Virtual sound card",
+                "No virtual sound card found.\n\n"
+                "For OBS capture, install VB-Cable (free).\n"
+                "Open the download page?",
+            ):
+                webbrowser.open(VBCABLE_URL)
+                messagebox.showinfo(
+                    "VB-Cable",
+                    "Run VBCABLE_Setup.exe as administrator,\n"
+                    "then click 'Refresh Devices' here.",
+                )
+        else:
+            messagebox.showinfo(
+                "Virtual sound card",
+                "On Linux, create a null sink, e.g.:\n"
+                "pactl load-module module-null-sink sink_name=haru_out\n"
+                "Then select it as Output.",
+            )
+
+    def _setup_virtual_output(self):
+        """Install or open a virtual sound card for the current platform."""
+        if sys.platform != "darwin":
+            self._offer_virtual_output()
+            return
+        dest = os.path.join(tempfile.gettempdir(), "BlackHole2ch.pkg")
+
+        def download_and_open():
+            try:
+                # existential.audio rejects urllib's default User-Agent (HTTP 406)
+                req = Request(BLACKHOLE_PKG_URL, headers={"User-Agent": "HaruClient/1.0"})
+                with urlopen(req) as resp, open(dest, "wb") as fh:
+                    shutil.copyfileobj(resp, fh)
+            except Exception as exc:
+                msg = (
+                    f"Could not download BlackHole 2ch:\n{exc}\n\n"
+                    "Download manually from https://existential.audio/blackhole/"
+                )
+                self.root.after(0, lambda: messagebox.showerror("Download failed", msg))
+                return
+
+            def finish():
+                subprocess.run(["open", dest])
+                messagebox.showinfo(
+                    "BlackHole Installer",
+                    "The installer window should have opened.\n"
+                    "Click through it (you'll be asked for your password),\n"
+                    "then click 'Refresh Devices' here.",
+                )
+                self._refresh_devices()
+            self.root.after(0, finish)
+
+        threading.Thread(target=download_and_open, daemon=True).start()
 
     def _browse_reference(self):
         path = filedialog.askopenfilename(
@@ -445,16 +728,20 @@ class HaruApp:
                 on_disconnected=self._on_disconnected,
             )
 
-            # Hook up playout: decoded audio goes to the AudioEngine queue
-            self.connection._playout_callback = lambda pcm: self.audio.playout_queue.put(pcm)
+            # Hook up playout: decoded audio goes through the prebuffered jitter queue
+            self.connection._playout_callback = lambda pcm: self.audio.feed_playout(pcm)
 
-            self.connection.start(session_id, prompt, ref_audio)
+            self.connection.start(session_id, prompt, ref_audio, mic_index=mic_idx, language=self.language)
+
+            # Set the flag before starting the sender thread: _mic_sender loops
+            # on `while self.connected`, so a thread that starts while it is
+            # still False would exit immediately — the server would then close
+            # the session after 15 s of apparent silence.
+            self.connected = True
+            self.connect_btn.config(text="Disconnect")
 
             # Start sending mic audio in a background thread
             threading.Thread(target=self._mic_sender, daemon=True).start()
-
-            self.connect_btn.config(text="Disconnect")
-            self.connected = True
 
         except Exception as e:
             messagebox.showerror("Connection Error", str(e))

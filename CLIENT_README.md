@@ -35,7 +35,9 @@ python haru_client.py --server http://192.168.1.100:8998
 
 ### 3. OBS 集成(虚拟声卡)
 
-为了让 OBS 能采集到 AI 的语音,需要安装虚拟声卡:
+为了让 OBS 能采集到 AI 的语音,需要安装虚拟声卡。
+客户端启动时若检测到没有虚拟声卡,会弹窗询问是否自动安装;
+也可以随时点 **Set up virtual output...** 按钮手动触发。
 
 **macOS:**
 ```bash

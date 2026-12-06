@@ -1,0 +1,10 @@
+# Haru Client — requirements for the cross-platform desktop client
+
+websockets>=12.0
+sounddevice>=0.4
+numpy>=1.24
+sphn>=0.2,<0.3
+aiohttp>=3.9,<4
+
+# For building the installer (optional):
+# pyinstaller>=6.0

@@ -51,11 +51,19 @@ void * haru_llama_open(const char * path, int threads, int context, int batch, i
         // LM head are never used: positions arrive as embeddings, and with
         // hidden_states_only.patch the graph ends at the final norm. Left in
         // the mmap, they are not even read.
+        // Local change: spread the GPU expert layers evenly over all layers
+        // instead of taking the first ones, so that llama.cpp's contiguous
+        // per-GPU layer ranges stay balanced when several GPUs are visible.
         std::string experts = "^blk\\.";
         if (gpu_expert_layers > 0) {
+            const int total_layers = 49;  // blk.0 .. blk.48 in Haru-122B-A10B
+            const int n = std::min(gpu_expert_layers, total_layers);
             experts += "(?!(";
-            for (int layer = 0; layer < gpu_expert_layers; ++layer)
-                experts += (layer ? "|" : "") + std::to_string(layer);
+            for (int i = 0; i < n; ++i) {
+                if (i)
+                    experts += "|";
+                experts += std::to_string(static_cast<int>(static_cast<long long>(i) * total_layers / n));
+            }
             experts += ")\\.)";
         }
         experts += "[0-9]+\\.ffn_(up|down|gate|gate_up)_exps";

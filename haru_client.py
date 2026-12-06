@@ -52,8 +52,14 @@ KIND_PING = 0x06
 SAMPLE_RATE = 24000
 FRAME_SAMPLES = 3200          # 133 ms at 24 kHz
 FRAME_BYTES = FRAME_SAMPLES * 2   # s16le mono
-PLAYOUT_PREBUFFER_FRAMES = 3  # ~400 ms queued before output starts (web client uses 2)
-PLAYOUT_HOLD_CHUNKS = 4       # repeat the last chunk this many callbacks before zero-filling
+PLAYOUT_PREBUFFER_FRAMES = 6  # ~800 ms queued before output starts; the server's
+                              # output rate is pinned to the mic frame rate (~1.0x),
+                              # so this buffer is the only absorber of step spikes
+                              # (worst ~200 ms) plus Wi-Fi jitter
+PLAYOUT_HOLD_CHUNKS = 4       # pad a short underrun this many callbacks before zero-filling
+PLAYOUT_HOLD_SAMPLES = 960    # 40 ms tail looped per held callback; looping the whole
+                              # 133 ms frame instead reads as a loud stutter
+STATS_EVERY_CALLBACKS = 15    # periodic playout stats line (~2 s at 133 ms/callback)
 
 # Card fields in prompt order; gender/backchannel values map through the template's labels
 PROMPT_FIELDS = ["persona", "name", "gender", "backchannel", "other_name", "relationship", "situation"]
@@ -80,6 +86,15 @@ VIRTUAL_OUTPUT_KEYWORDS = ("blackhole", "vb-cable", "cable", "virtual")
 
 def log(msg: str):
     print(f"[haru-client] {msg}", flush=True)
+
+
+def stats(msg: str):
+    """Append a playout-stats line to /tmp/haru_client_stats.log for offline analysis."""
+    try:
+        with open("/tmp/haru_client_stats.log", "a") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -142,6 +157,13 @@ class AudioEngine:
         self._play_started = False
         self._last_chunk = b""
         self._underrun_chunks = 0
+        self._carry = b""  # leftover PCM past the current callback's block
+        self._arrivals = 0
+        self._arrival_gaps: list[float] = []
+        self._last_arrival: float | None = None
+        self._underruns = 0
+        self._holds = 0
+        self._cb_count = 0
 
     def start(self, mic_device: str | int | None = None, out_device: str | int | None = None):
         self._running = True
@@ -167,6 +189,13 @@ class AudioEngine:
 
     def feed_playout(self, pcm: bytes):
         """Queue decoded server audio; start output once enough is buffered."""
+        now = time.perf_counter()
+        if self._last_arrival is not None:
+            self._arrival_gaps.append(now - self._last_arrival)
+            if len(self._arrival_gaps) > 45:
+                del self._arrival_gaps[: len(self._arrival_gaps) - 45]
+        self._last_arrival = now
+        self._arrivals += 1
         self.playout_queue.put(pcm)
         if self._running and not self._play_started and self.playout_queue.qsize() >= PLAYOUT_PREBUFFER_FRAMES:
             self._play_started = True
@@ -186,9 +215,16 @@ class AudioEngine:
     def _play_callback(self, outdata, frames, time_info, status):
         if status:
             log(f"playout status: {status}")
-        data = b""
+        need = frames * 2
+        # Decoded chunks are not block-aligned: sphn emits 2880/3840-sample
+        # pieces (opus frames are 20 ms multiples, a 133 ms frame is not), so
+        # keep any surplus for the next callback instead of dropping it —
+        # dropping it discarded ~1/3 of the audio whenever the server ran
+        # faster than realtime and delivered chunks in bursts.
+        data = self._carry
+        self._carry = b""
         got = 0
-        while len(data) < frames * 2:
+        while len(data) < need:
             try:
                 chunk = self.playout_queue.get_nowait()
                 data += chunk
@@ -198,17 +234,31 @@ class AudioEngine:
                 break
         if got:
             self._underrun_chunks = 0
-        needed = frames * 2 - len(data)
+        if len(data) > need:
+            self._carry = data[need:]
+            data = data[:need]
+        needed = need - len(data)
+        self._cb_count += 1
+        if needed > 0:
+            self._underruns += 1
         if needed > 0 and self._last_chunk and self._underrun_chunks < PLAYOUT_HOLD_CHUNKS:
-            # Short underruns: repeat the last chunk instead of punching silence
+            # Short underruns: loop a short tail instead of punching silence or
+            # repeating a whole 133 ms frame (which reads as a loud stutter)
             self._underrun_chunks += 1
+            self._holds += 1
+            tail = self._last_chunk[-PLAYOUT_HOLD_SAMPLES * 2:]
             while needed > 0:
-                use = min(needed, len(self._last_chunk))
-                data += self._last_chunk[:use]
+                use = min(needed, len(tail))
+                data += tail[:use]
                 needed -= use
         elif needed > 0:
             data += b"\x00" * needed
-        outdata[:] = np.frombuffer(data[:frames * 2], dtype="<i2").reshape(-1, 1).astype("float32") / 32768.0
+        if self._cb_count % STATS_EVERY_CALLBACKS == 0:
+            gaps = [g * 1000 for g in self._arrival_gaps]
+            gap_txt = f" gap_ms avg={sum(gaps) / len(gaps):.0f} max={max(gaps):.0f}" if gaps else ""
+            stats(f"depth={self.playout_queue.qsize()} arrivals={self._arrivals} "
+                  f"underrun_callbacks={self._underruns} holds={self._holds}{gap_txt}")
+        outdata[:] = np.frombuffer(data[:need], dtype="<i2").reshape(-1, 1).astype("float32") / 32768.0
 
     def _close_streams(self):
         """Stop+close any live streams and drop stale playout audio.
@@ -229,6 +279,13 @@ class AudioEngine:
         self._play_started = False
         self._last_chunk = b""
         self._underrun_chunks = 0
+        self._carry = b""
+        self._arrivals = 0
+        self._arrival_gaps = []
+        self._last_arrival = None
+        self._underruns = 0
+        self._holds = 0
+        self._cb_count = 0
         while True:  # drop stale audio from a previous session
             try:
                 self.playout_queue.get_nowait()

@@ -534,6 +534,7 @@ class HaruApp:
         self._card_templates: dict = {}
         self._card_presets: dict = {}
         self._lang_labels: dict = {}
+        self._preset_entries: list = []
 
         self._build_ui()
         self.root.after(100, lambda: threading.Thread(target=self._fetch_config, daemon=True).start())
@@ -552,7 +553,7 @@ class HaruApp:
 
         ttk.Label(frame_settings, text="System prompt:").grid(row=0, column=0, sticky="w", padx=5)
         self.prompt_text = tk.Text(frame_settings, height=3, width=60)
-        self.prompt_text.grid(row=1, column=0, columnspan=2, padx=5, pady=2)
+        self.prompt_text.grid(row=2, column=0, columnspan=2, padx=5, pady=2)
         self.prompt_text.insert("1.0", "You are a helpful assistant.")
 
         self.lang_var = tk.StringVar()
@@ -560,9 +561,15 @@ class HaruApp:
         self.lang_combo.grid(row=0, column=1, padx=5, pady=2, sticky="e")
         self.lang_combo.bind("<<ComboboxSelected>>", self._on_language_change)
 
-        ttk.Label(frame_settings, text="Reference audio (voice clone, optional):").grid(row=2, column=0, sticky="w", padx=5, pady=(5, 0))
+        ttk.Label(frame_settings, text="Prompt preset:").grid(row=1, column=0, sticky="w", padx=5)
+        self.preset_var = tk.StringVar()
+        self.preset_combo = ttk.Combobox(frame_settings, textvariable=self.preset_var, width=30, state="readonly")
+        self.preset_combo.grid(row=1, column=1, padx=5, pady=2, sticky="e")
+        self.preset_combo.bind("<<ComboboxSelected>>", self._on_preset_change)
+
+        ttk.Label(frame_settings, text="Reference audio (voice clone, optional):").grid(row=3, column=0, sticky="w", padx=5, pady=(5, 0))
         frame_ref = ttk.Frame(frame_settings)
-        frame_ref.grid(row=3, column=0, columnspan=2, padx=5, pady=2)
+        frame_ref.grid(row=4, column=0, columnspan=2, padx=5, pady=2)
         self.ref_path = tk.StringVar()
         ttk.Entry(frame_ref, textvariable=self.ref_path, width=45).pack(side="left")
         ttk.Button(frame_ref, text="Browse...", command=self._browse_reference).pack(side="left", padx=5)
@@ -636,20 +643,40 @@ class HaruApp:
             self.lang_combo["values"] = [f"{c}: {labels[c]}" for c in codes]
             self.language = pick
             self.lang_var.set(f"{pick}: {labels[pick]}")
-            if self.prompt_text.get("1.0", "end").strip() in ("", "You are a helpful assistant."):
-                self._render_prompt(pick)
+            untouched = self.prompt_text.get("1.0", "end").strip() in ("", "You are a helpful assistant.")
+            self._refresh_presets(pick, render=untouched)
         self.root.after(0, apply)
 
-    def _render_prompt(self, lang: str) -> bool:
-        """Overwrite the prompt box with the server's persona card for ``lang``."""
+    def _preset_label(self, entry: dict) -> str:
+        """Dropdown label for a preset: its id plus a taste of the persona."""
+        pid = str(entry.get("id") or "preset")
+        persona = str((entry.get("card") or {}).get("persona") or "")
+        excerpt = persona.split("\n")[0].split("。")[0].strip()[:24]
+        return f"{pid} — {excerpt}…" if excerpt else pid
+
+    def _refresh_presets(self, lang: str, render: bool = True):
+        """Repopulate the preset dropdown for ``lang`` and select its first entry."""
+        presets = self._card_presets.get(lang) or []
+        self._preset_entries = presets
+        self.preset_combo["values"] = [self._preset_label(p) for p in presets] or ["No presets"]
+        if presets:
+            self.preset_combo.current(0)
+            if render:
+                self._render_prompt(lang, 0)
+        else:
+            self.preset_var.set("")
+
+    def _render_prompt(self, lang: str, preset_index: int = 0) -> bool:
+        """Overwrite the prompt box with persona-card preset ``preset_index`` for ``lang``."""
         template = self._card_templates.get(lang)
         presets = self._card_presets.get(lang) or []
-        if not template or not presets:
+        if not template or not presets or preset_index >= len(presets):
             return False
-        text = render_card_prompt(presets[0].get("card") or {}, template)
+        entry = presets[preset_index]
+        text = render_card_prompt(entry.get("card") or {}, template)
         self.prompt_text.delete("1.0", "end")
         self.prompt_text.insert("1.0", text)
-        log(f"prompt rendered from the {lang} persona preset")
+        log(f"prompt rendered from the {lang} persona preset '{entry.get('id', preset_index)}'")
         return True
 
     def _on_language_change(self, _event=None):
@@ -657,7 +684,12 @@ class HaruApp:
         if not code or code == self.language:
             return
         self.language = code
-        self._render_prompt(code)
+        self._refresh_presets(code)
+
+    def _on_preset_change(self, _event=None):
+        idx = self.preset_combo.current()
+        if 0 <= idx < len(self._preset_entries):
+            self._render_prompt(self.language, idx)
 
     def _refresh_devices(self):
         devices = self.audio.list_devices()

@@ -342,6 +342,15 @@ class DemoServer:
             guidance_scale = DEFAULT_GUIDANCE_SCALE
         if not math.isfinite(guidance_scale):
             guidance_scale = DEFAULT_GUIDANCE_SCALE
+        # Per-session seed: a caller that pins it gets a reproducible
+        # performance across sessions; absent means a fresh random trajectory
+        # each time (the generator reseeds itself when the seed is None).
+        raw_seed = body.get("seed")
+        seed: int | None
+        try:
+            seed = int(raw_seed) if raw_seed is not None else self.options.seed
+        except (TypeError, ValueError):
+            seed = self.options.seed
         settings = SessionSettings(
             system_prompt=system_prompt,
             reference=reference,
@@ -349,7 +358,7 @@ class DemoServer:
             temperature=self.options.temperature,
             top_k=self.options.top_k,
             max_frames=self.max_frames,
-            seed=self.options.seed,
+            seed=seed,
         )
         session_id = uuid.uuid4().hex
         self.sessions[session_id] = settings

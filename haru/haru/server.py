@@ -58,7 +58,11 @@ FRAME_MS = 1000.0 * FRAME_SAMPLES / SAMPLE_RATE
 KIND_HANDSHAKE, KIND_AUDIO, KIND_TEXT, KIND_PING = 0x00, 0x01, 0x02, 0x06
 PING_SECONDS = 3.0  # the client drops a connection that is silent for 10 s
 SYSTEM_PROMPT_MAX_CHARS = 4000
-DEFAULT_GUIDANCE_SCALE = 1.5
+# 1.7, not 1.5: measured against the 100 box, 1.5 makes the expert card
+# recite its persona's domain list back as credentials (3/3 sessions on "tell
+# me what you know"), 1.7 never does (0/6 across current and fixed cards); it
+# is also the desktop client's slider default.
+DEFAULT_GUIDANCE_SCALE = 1.7
 REFERENCE_MIN_SECONDS = 3.0
 REFERENCE_MAX_SECONDS = 180.0
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024

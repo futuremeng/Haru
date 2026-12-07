@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import hashlib
 import logging
 import math
 import secrets
@@ -128,6 +129,7 @@ class ServerOptions:
     temperature: float = 0.7
     top_k: int = 25
     seed: int | None = None
+    reference_dir: Path | None = None  # uploads persist here as .npy; default: none (memory only)
     network_profile: str = "internet"
     buffers: dict[str, float] = field(default_factory=dict)  # BUFFER_FLAGS overrides of the profile
     webrtc: str = "auto"  # auto: when a TURN relay is configured; on; off
@@ -176,6 +178,18 @@ class DemoServer:
         self.static_dir = self.options.static_dir or Path(str(resources.files("haru") / "static"))
         self.max_frames = max(1, self.options.time_limit_seconds * SAMPLE_RATE // FRAME_SAMPLES)
         self.references: OrderedDict[str, np.ndarray] = OrderedDict()
+        # Uploaded voices survive restarts when a reference dir is configured:
+        # one .npy per id, loaded back on startup. The id is a content hash,
+        # so re-uploading the same clip after a wipe returns the same id.
+        self.reference_dir = self.options.reference_dir
+        if self.reference_dir is not None:
+            self.reference_dir.mkdir(parents=True, exist_ok=True)
+            for path in sorted(self.reference_dir.glob("*.npy")):
+                reference_id = path.stem
+                try:
+                    self.references[reference_id] = np.load(path)
+                except Exception:  # a corrupt file must not keep the server down
+                    continue
         self.sessions: OrderedDict[str, SessionSettings] = OrderedDict()
         self.slots = asyncio.Semaphore(self.options.max_sessions)
         # A conversation whose prompt already ran: (session id, conversation, frame 0).
@@ -310,8 +324,15 @@ class DemoServer:
         limit = int(REFERENCE_MAX_SECONDS * SAMPLE_RATE)
         trimmed = len(audio) > limit
         audio = audio[-limit:]  # of a longer clip, the end is used
-        reference_id = uuid.uuid4().hex
+        # Content-hash id: deterministic per clip, so a client that stores the
+        # id keeps working across restarts and re-uploads.
+        reference_id = hashlib.sha256(np.ascontiguousarray(audio).tobytes()).hexdigest()[:32]
         self.references[reference_id] = audio
+        if self.reference_dir is not None:
+            try:
+                np.save(self.reference_dir / f"{reference_id}.npy", audio)
+            except Exception:
+                pass  # persistence is best-effort; the in-memory copy still serves
         while len(self.references) > MAX_STORED:
             self.references.popitem(last=False)
         return web.json_response({"id": reference_id, "seconds": round(len(audio) / SAMPLE_RATE, 2), "trimmed": trimmed})
@@ -638,6 +659,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--temperature", type=float, default=0.7, help="text sampling temperature")
     parser.add_argument("--top-k", type=int, default=25, help="text sampling top-k")
     parser.add_argument("--seed", type=int, help="fixed sampling seed for every conversation")
+    parser.add_argument(
+        "--reference-dir", type=Path, help="directory where uploaded reference voices persist across restarts (.npy per id)",
+    )
     parser.add_argument("--warmup-frames", type=int, default=16, help="frames of the warm-up conversation after loading (0: none)")
     codec = parser.add_argument_group("audio codec of the local backend")
     codec.add_argument(
@@ -705,6 +729,7 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace, backend: Ba
         temperature=args.temperature,
         top_k=args.top_k,
         seed=args.seed,
+        reference_dir=args.reference_dir,
         network_profile=args.network_profile,
         buffers={flag: getattr(args, flag) for flag in BUFFER_FLAGS if getattr(args, flag) is not None},
         webrtc=args.webrtc,

@@ -15,4 +15,5 @@ export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libstdc++.so.6
 #   llama.cpp decode up to 1.5 s per 133 ms frame; 16/20 threads jitter a little;
 #   4 threads are fastest (~84 ms/frame, 1.6x realtime) because the CPU experts
 #   are memory-bandwidth bound anyway. 1-2 threads are too slow (>130 ms).
-exec haru-llama-server --host 0.0.0.0 --gpu-expert-layers 18 --threads 4 "$@"
+exec haru-llama-server --host 0.0.0.0 --gpu-expert-layers 18 --threads 4 \
+  --reference-dir /mnt/data/services/Haru/references "$@"

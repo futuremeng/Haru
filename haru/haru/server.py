@@ -128,6 +128,7 @@ class ServerOptions:
     default_language: str = "en"
     temperature: float = 0.7
     top_k: int = 25
+    dry_multiplier: float = 0.8  # DRY repetition penalty; 0 disables
     seed: int | None = None
     reference_dir: Path | None = None  # uploads persist here as .npy; default: none (memory only)
     network_profile: str = "internet"
@@ -378,6 +379,7 @@ class DemoServer:
             guidance_scale=min(max(guidance_scale, 1.0), 2.0),  # the valid range
             temperature=self.options.temperature,
             top_k=self.options.top_k,
+            dry_multiplier=self.options.dry_multiplier,
             max_frames=self.max_frames,
             seed=seed,
         )
@@ -658,6 +660,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--language", default="en", help="language preselected in the client on a first visit")
     parser.add_argument("--temperature", type=float, default=0.7, help="text sampling temperature")
     parser.add_argument("--top-k", type=int, default=25, help="text sampling top-k")
+    parser.add_argument(
+        "--dry-multiplier", type=float, default=0.8,
+        help="DRY repetition penalty multiplier; 0 disables (default 0.8)",
+    )
     parser.add_argument("--seed", type=int, help="fixed sampling seed for every conversation")
     parser.add_argument(
         "--reference-dir", type=Path, help="directory where uploaded reference voices persist across restarts (.npy per id)",
@@ -728,6 +734,7 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace, backend: Ba
         default_language=args.language,
         temperature=args.temperature,
         top_k=args.top_k,
+        dry_multiplier=args.dry_multiplier,
         seed=args.seed,
         reference_dir=args.reference_dir,
         network_profile=args.network_profile,

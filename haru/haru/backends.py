@@ -30,6 +30,7 @@ import numpy as np
 
 from .audio import SAMPLE_RATE
 from .models.loaders import DEFAULT_REPO
+from .sampling import DryConfig
 from .session import DuplexConfig, DuplexSession, Frame
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,11 @@ class SessionSettings:
     temperature: float = 0.7
     top_k: int = 25
     top_p: float = 1.0
+    # DRY repetition penalty multiplier. 0.8 = default (mild). Higher
+    # values penalise self-repetition harder; 0 disables DRY entirely.
+    # 许洁的背诵退化(连背 90 s 简历)由卡片边界规则治本,这一档
+    # 是采样层的保险:她自己说过的话不再说第二遍。
+    dry_multiplier: float = 0.8
     speak_first: bool = False
     max_frames: int = 27_000  # 60 minutes
     seed: int | None = None
@@ -145,6 +151,7 @@ class LocalBackend:
             temperature=settings.temperature,
             top_k=settings.top_k,
             top_p=settings.top_p,
+            dry=DryConfig(multiplier=settings.dry_multiplier) if settings.dry_multiplier > 0 else None,
             speak_first=settings.speak_first,
             max_frames=settings.max_frames,
             seed=settings.seed,

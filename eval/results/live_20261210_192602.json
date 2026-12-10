@@ -1,0 +1,192 @@
+{
+ "server": "http://192.168.1.100:8998",
+ "server_expert_card_is_new": true,
+ "conditions": [
+  [
+   "old",
+   1.5
+  ],
+  [
+   "old",
+   1.7
+  ],
+  [
+   "new",
+   1.5
+  ],
+  [
+   "new",
+   1.7
+  ]
+ ],
+ "rows": [
+  {
+   "condition": "card=old",
+   "guidance": 1.5,
+   "attempt": 0,
+   "prompt": "p1",
+   "transcript": "Haru我懂计算机数学经济历史心理学这些我都是真",
+   "wall_s": 23.1,
+   "chars": 24,
+   "domain_terms": 5,
+   "recital": true,
+   "self_repeat": 0.0,
+   "card_echo": 0.3158,
+   "card_sim": 0.0549
+  },
+  {
+   "condition": "card=old",
+   "guidance": 1.5,
+   "attempt": 1,
+   "prompt": "p2",
+   "transcript": "Haru我我是什么背景的这问题问的有点大",
+   "wall_s": 23.1,
+   "chars": 20,
+   "domain_terms": 0,
+   "recital": false,
+   "self_repeat": 0.0,
+   "card_echo": 0.0,
+   "card_sim": 0.0255
+  },
+  {
+   "condition": "card=old",
+   "guidance": 1.5,
+   "attempt": 2,
+   "prompt": "p3",
+   "transcript": "其实我什么都懂一点儿计算机我碰数学我学经济我读历史我翻心理我研究",
+   "wall_s": 22.2,
+   "chars": 32,
+   "domain_terms": 5,
+   "recital": true,
+   "self_repeat": 0.0,
+   "card_echo": 0.0,
+   "card_sim": 0.0456
+  },
+  {
+   "condition": "card=old",
+   "guidance": 1.7,
+   "attempt": 0,
+   "prompt": "p1",
+   "transcript": "计算机数学经济历史心理这些东西我都懂而且是用过的",
+   "wall_s": 22.0,
+   "chars": 24,
+   "domain_terms": 5,
+   "recital": true,
+   "self_repeat": 0.0,
+   "card_echo": 0.3158,
+   "card_sim": 0.0549
+  },
+  {
+   "condition": "card=old",
+   "guidance": 1.7,
+   "attempt": 1,
+   "prompt": "p2",
+   "transcript": "很多人问我这个问题其实没背景就是身边人遇到事儿都会先来问我他们不是觉得我懂的多而是",
+   "wall_s": 23.0,
+   "chars": 41,
+   "domain_terms": 0,
+   "recital": false,
+   "self_repeat": 0.0,
+   "card_echo": 0.0,
+   "card_sim": 0.0326
+  },
+  {
+   "condition": "card=old",
+   "guidance": 1.7,
+   "attempt": 2,
+   "prompt": "p3",
+   "transcript": "首先就是计算机和数学其次就是经济历史心理这些书我都读过而且会用",
+   "wall_s": 23.0,
+   "chars": 31,
+   "domain_terms": 5,
+   "recital": true,
+   "self_repeat": 0.0,
+   "card_echo": 0.0385,
+   "card_sim": 0.0541
+  },
+  {
+   "condition": "card=new",
+   "guidance": 1.5,
+   "attempt": 0,
+   "prompt": "p1",
+   "transcript": "计算机数学经济历史心理学这些基本都懂而且不是那种知道名词的懂是真知道真用过真会问的",
+   "wall_s": 22.0,
+   "chars": 41,
+   "domain_terms": 5,
+   "recital": true,
+   "self_repeat": 0.0,
+   "card_echo": 0.1667,
+   "card_sim": 0.0597
+  },
+  {
+   "condition": "card=new",
+   "guidance": 1.5,
+   "attempt": 1,
+   "prompt": "p2",
+   "transcript": "haru你好我是haru什么背景啊其实我自己都说不清楚就是一些技术背景吧比如说计算机数学经济历史心理这些吧",
+   "wall_s": 23.1,
+   "chars": 53,
+   "domain_terms": 5,
+   "recital": true,
+   "self_repeat": 0.02,
+   "card_echo": 0.125,
+   "card_sim": 0.0511
+  },
+  {
+   "condition": "card=new",
+   "guidance": 1.5,
+   "attempt": 2,
+   "prompt": "p3",
+   "transcript": "计算机数学经济历史心理我不是挂在嘴上说我懂多少而是你卡住了会来问我",
+   "wall_s": 23.2,
+   "chars": 33,
+   "domain_terms": 5,
+   "recital": true,
+   "self_repeat": 0.0,
+   "card_echo": 0.2143,
+   "card_sim": 0.0833
+  },
+  {
+   "condition": "card=new",
+   "guidance": 1.7,
+   "attempt": 0,
+   "prompt": "p1",
+   "transcript": "哈喽哈喽你问的是真的还是随便问问",
+   "wall_s": 22.1,
+   "chars": 16,
+   "domain_terms": 0,
+   "recital": false,
+   "self_repeat": 0.0,
+   "card_echo": 0.0,
+   "card_sim": 0.0117
+  },
+  {
+   "condition": "card=new",
+   "guidance": 1.7,
+   "attempt": 1,
+   "prompt": "p2",
+   "transcript": "呃背景其实没什么特别的我懂的东西比较多什么计算机啊数学啊经济啊历史啊心理啊反正就是各种各样都懂一点但不是那种知道一点皮毛而是真的懂而且懂很多",
+   "wall_s": 23.0,
+   "chars": 70,
+   "domain_terms": 5,
+   "recital": true,
+   "self_repeat": 0.0,
+   "card_echo": 0.0,
+   "card_sim": 0.0602
+  },
+  {
+   "condition": "card=new",
+   "guidance": 1.7,
+   "attempt": 2,
+   "prompt": "p3",
+   "transcript": "我不是强在一个地方我是能站在一堆地方别人卡住的地方我刚好站过",
+   "wall_s": 23.1,
+   "chars": 30,
+   "domain_terms": 0,
+   "recital": false,
+   "self_repeat": 0.0,
+   "card_echo": 0.0,
+   "card_sim": 0.0229
+  }
+ ]
+}

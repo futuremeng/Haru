@@ -176,9 +176,9 @@ def test_session_validation_and_guidance_clamp():
         too_long = await rejected(400, "prompt_too_long", json={"system_prompt": "x" * 4001, "reference_audio_id": "voice"})
         assert too_long["max_chars"] == 4000
         await rejected(404, "reference_not_found", json={"system_prompt": "x", "reference_audio_id": "nope"})
-        assert server.sessions[await create_session(client)].guidance_scale == 1.5
+        assert server.sessions[await create_session(client)].guidance_scale == 1.7
         assert server.sessions[await create_session(client, guidance_scale=9)].guidance_scale == 2.0
-        assert server.sessions[await create_session(client, guidance_scale="x")].guidance_scale == 1.5
+        assert server.sessions[await create_session(client, guidance_scale="x")].guidance_scale == 1.7
         settings = server.sessions[await create_session(client)]
         assert settings.reference is server.references["voice"]
         assert settings.max_frames == 3600 * 24_000 // 3200
